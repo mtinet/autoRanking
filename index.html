@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>심사결과 점수 자동 배분기 (최종 완성본)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Malgun Gothic', sans-serif; background-color: #f4f7f6; color: #333; padding: 20px; line-height: 1.6; }
+        .container { max-width: 950px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1, h2, h3 { color: #2c3e50; text-align: center; }
+        .section { display: none; }
+        .section.active { display: block; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; }
+        input[type="text"], input[type="number"], textarea, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; }
+        textarea { height: 100px; resize: vertical; }
+        button { background-color: #3498db; color: white; border: none; padding: 10px 20px; font-size: 16px; border-radius: 5px; cursor: pointer; transition: background 0.3s; margin-top: 10px; }
+        button:hover { background-color: #2980b9; }
+        button.secondary { background-color: #95a5a6; }
+        button.secondary:hover { background-color: #7f8c8d; }
+        button.danger { background-color: #e74c3c; width: 40px; padding: 10px 0; margin-top: 0;}
+        button.danger:hover { background-color: #c0392b; }
+        button.warning { background-color: #e67e22; color: white; }
+        button.warning:hover { background-color: #d35400; }
+        button.success { background-color: #2ecc71; width: 100%; font-size: 18px; font-weight: bold; margin-top: 20px;}
+        button.success:hover { background-color: #27ae60; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; margin-bottom: 30px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: center; }
+        th { background-color: #ecf0f1; }
+        .flex-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+        .flex-row input { margin-bottom: 0; }
+        .header-row { display: flex; gap: 10px; font-weight: bold; text-align: center; margin-bottom: 5px; color: #555; font-size: 14px;}
+        .col-name { flex: 2; }
+        .col-num { flex: 1; }
+        .col-btn { width: 40px; }
+        .table-container { background: #fafafa; padding: 15px; border-radius: 8px; border: 1px solid #eee; margin-bottom: 20px; }
+        .table-container h3 { margin-top: 0; text-align: left; color: #34495e; border-bottom: 2px solid #3498db; padding-bottom: 10px; display: inline-block;}
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🏆 순위 기반 점수 자동 배분기</h1>
+
+    <div id="step1" class="section active">
+        <h2>1단계: 심사 기준 설정</h2>
+        
+        <div class="form-group">
+            <label>심사 대상 (엔터로 구분하여 여러 명/팀 입력)</label>
+            <textarea id="targets" placeholder="홍길동&#10;이순신&#10;강감찬"></textarea>
+            <small style="color: #7f8c8d;">※ 이름이 겹치지 않게 주의해주세요. (예: 홍길동A, 홍길동B)</small>
+        </div>
+
+        <div class="flex-row">
+            <div class="form-group" style="flex: 1;">
+                <label>심사위원 수 (명)</label>
+                <input type="number" id="judgeCount" value="3" min="1" max="50">
+            </div>
+            <div class="form-group" style="flex: 1;">
+                <label>소수점 배분 여부</label>
+                <select id="useDecimal">
+                    <option value="no">사용 안 함 (정수 단위)</option>
+                    <option value="yes" selected>사용함 (소수점 1자리)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>심사 항목 및 개별 급간 설정</label>
+            <div class="header-row">
+                <div class="col-name">항목명</div>
+                <div class="col-num">최고점</div>
+                <div class="col-num">최하점</div>
+                <div class="col-num">평균 감점폭(급간)</div>
+                <div class="col-btn"></div>
+            </div>
+            <div id="criteriaList">
+                <div class="flex-row criteria-item">
+                    <input type="text" placeholder="예: 창의성" class="c-name col-name" value="창의성">
+                    <input type="number" placeholder="최고점" class="c-max col-num" value="30">
+                    <input type="number" placeholder="최하점" class="c-min col-num" value="10">
+                    <input type="number" placeholder="급간" class="c-interval col-num" value="1" step="0.1">
+                    <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+                </div>
+                <div class="flex-row criteria-item">
+                    <input type="text" placeholder="예: 실현가능성" class="c-name col-name" value="실현가능성">
+                    <input type="number" placeholder="최고점" class="c-max col-num" value="40">
+                    <input type="number" placeholder="최하점" class="c-min col-num" value="20">
+                    <input type="number" placeholder="급간" class="c-interval col-num" value="1.5" step="0.1">
+                    <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+                </div>
+                <div class="flex-row criteria-item">
+                    <input type="text" placeholder="예: 완성도" class="c-name col-name" value="완성도">
+                    <input type="number" placeholder="최고점" class="c-max col-num" value="30">
+                    <input type="number" placeholder="최하점" class="c-min col-num" value="15">
+                    <input type="number" placeholder="급간" class="c-interval col-num" value="0.5" step="0.1">
+                    <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+                </div>
+            </div>
+            <button type="button" class="secondary" onclick="addCriteria()">+ 항목 추가</button>
+        </div>
+
+        <div class="flex-row" style="margin-top: 30px; gap: 15px;">
+            <button class="warning" style="flex: 1; padding: 15px; font-size: 16px; margin-top: 0;" onclick="resetForm()">🔄 전체 초기화</button>
+            <button class="success" style="flex: 2; margin-top: 0;" onclick="goToStep2()">다음: 순위 입력하기 ➔</button>
+        </div>
+    </div>
+
+    <div id="step2" class="section">
+        <h2>2단계: 최종 합산 순위 입력</h2>
+        <p>심사위원 전체 합산 기준 <b>최종 순위(숫자)</b>를 입력해 주세요. (1 = 1등)</p>
+        
+        <table id="rankTable">
+            <thead>
+                <tr>
+                    <th>심사 대상</th>
+                    <th>최종 순위</th>
+                </tr>
+            </thead>
+            <tbody>
+                </tbody>
+        </table>
+
+        <div class="flex-row" style="margin-top: 20px;">
+            <button class="secondary" onclick="goToStep1()">⬅ 뒤로 가기</button>
+            <button class="success" style="margin-top: 0;" onclick="generateResults()">자연스러운 점수 생성 ➔</button>
+        </div>
+    </div>
+
+    <div id="step3" class="section">
+        <h2>3단계: 최종 점수표</h2>
+        <p>합산 점수는 순위를 따르며, 심사위원별 세부 점수는 무작위로 자연스럽게 교차 배분되었습니다.</p>
+        
+        <div id="step3-tables"></div>
+
+        <div class="flex-row" style="margin-top: 20px; flex-wrap: wrap;">
+            <button class="secondary" onclick="goToStep1()">🏠 1단계(처음)로 돌아가기</button>
+            <button class="secondary" onclick="goToStep2()">⬅ 순위 다시 입력</button>
+            <button class="secondary" style="background-color: #f39c12;" onclick="generateResults()">🎲 점수 다시 섞기</button>
+        </div>
+        <button class="success" style="margin-top: 10px; background-color: #27ae60;" onclick="downloadExcel()">💾 엑셀 다운로드 (다중 시트)</button>
+    </div>
+</div>
+
+<script>
+    let targets = [];
+    let criteria = [];
+    let settings = {};
+    let finalResults = [];
+
+    // 입력폼 전체 초기화 로직
+    function resetForm() {
+        if (!confirm('입력된 모든 데이터가 초기화됩니다. 계속하시겠습니까?')) return;
+        
+        document.getElementById('targets').value = '';
+        document.getElementById('judgeCount').value = '3';
+        document.getElementById('useDecimal').value = 'yes';
+        
+        const list = document.getElementById('criteriaList');
+        list.innerHTML = `
+            <div class="flex-row criteria-item">
+                <input type="text" placeholder="예: 창의성" class="c-name col-name" value="창의성">
+                <input type="number" placeholder="최고점" class="c-max col-num" value="30">
+                <input type="number" placeholder="최하점" class="c-min col-num" value="10">
+                <input type="number" placeholder="급간" class="c-interval col-num" value="1" step="0.1">
+                <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+            </div>
+            <div class="flex-row criteria-item">
+                <input type="text" placeholder="예: 실현가능성" class="c-name col-name" value="실현가능성">
+                <input type="number" placeholder="최고점" class="c-max col-num" value="40">
+                <input type="number" placeholder="최하점" class="c-min col-num" value="20">
+                <input type="number" placeholder="급간" class="c-interval col-num" value="1.5" step="0.1">
+                <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+            </div>
+            <div class="flex-row criteria-item">
+                <input type="text" placeholder="예: 완성도" class="c-name col-name" value="완성도">
+                <input type="number" placeholder="최고점" class="c-max col-num" value="30">
+                <input type="number" placeholder="최하점" class="c-min col-num" value="15">
+                <input type="number" placeholder="급간" class="c-interval col-num" value="0.5" step="0.1">
+                <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+            </div>
+        `;
+    }
+
+    // 항목 삭제 로직 (최소 1개 방어)
+    function removeCriteria(btn) {
+        if (document.querySelectorAll('.criteria-item').length <= 1) {
+            alert('최소 1개의 심사 항목은 남겨두어야 합니다.');
+            return;
+        }
+        btn.parentElement.remove();
+    }
+
+    function addCriteria() {
+        const list = document.getElementById('criteriaList');
+        const div = document.createElement('div');
+        div.className = 'flex-row criteria-item';
+        div.innerHTML = `
+            <input type="text" placeholder="항목명" class="c-name col-name">
+            <input type="number" placeholder="최고점" class="c-max col-num">
+            <input type="number" placeholder="최하점" class="c-min col-num">
+            <input type="number" placeholder="급간" class="c-interval col-num" step="0.1">
+            <button type="button" class="danger col-btn" onclick="removeCriteria(this)">X</button>
+        `;
+        list.appendChild(div);
+    }
+
+    function goToStep1() {
+        document.getElementById('step2').classList.remove('active');
+        document.getElementById('step3').classList.remove('active');
+        document.getElementById('step1').classList.add('active');
+    }
+
+    function goToStep2() {
+        const rawText = document.getElementById('targets').value.trim();
+        if (!rawText) { alert('심사 대상을 입력해주세요.'); return; }
+        
+        const rawTargets = rawText.split('\n').map(t => t.trim()).filter(t => t !== '');
+        
+        // 중복 이름 검사
+        const uniqueTargets = [...new Set(rawTargets)];
+        if (rawTargets.length !== uniqueTargets.length) {
+            alert('심사 대상 이름이 중복되었습니다. 구분해서 입력해주세요. (예: 홍길동A, 홍길동B)');
+            return;
+        }
+        targets = uniqueTargets;
+        
+        criteria = [];
+        document.querySelectorAll('.criteria-item').forEach(item => {
+            const name = item.querySelector('.c-name').value;
+            const max = parseFloat(item.querySelector('.c-max').value);
+            const min = parseFloat(item.querySelector('.c-min').value);
+            const interval = parseFloat(item.querySelector('.c-interval').value);
+            if (name && !isNaN(max) && !isNaN(min) && !isNaN(interval)) {
+                criteria.push({ name, max, min, interval });
+            }
+        });
+
+        if (criteria.length === 0) { alert('심사 항목을 올바르게 입력해주세요.'); return; }
+        
+        let judges = parseInt(document.getElementById('judgeCount').value);
+        if (isNaN(judges) || judges < 1) judges = 1;
+
+        settings = {
+            judgeCount: judges,
+            useDecimal: document.getElementById('useDecimal').value === 'yes'
+        };
+
+        const tbody = document.querySelector('#rankTable tbody');
+        tbody.innerHTML = '';
+        targets.forEach((target, index) => {
+            tbody.innerHTML += `
+                <tr>
+                    <td>${target}</td>
+                    <td><input type="number" class="t-rank" data-name="${target}" min="1" value="${index + 1}"></td>
+                </tr>
+            `;
+        });
+
+        document.getElementById('step1').classList.remove('active');
+        document.getElementById('step3').classList.remove('active');
+        document.getElementById('step2').classList.add('active');
+    }
+
+    function generateResults() {
+        let rankings = [];
+        document.querySelectorAll('.t-rank').forEach(input => {
+            rankings.push({ name: input.dataset.name, rank: parseInt(input.value) });
+        });
+
+        let M = settings.judgeCount;
+        let multiplier = settings.useDecimal ? 10 : 1;
+        
+        let sumMaxScaled = criteria.reduce((sum, c) => sum + Math.round(c.max * multiplier), 0);
+        let sumMinScaled = criteria.reduce((sum, c) => sum + Math.round(c.min * multiplier), 0);
+        
+        let rankTargetAvg = {};
+        let uniqueRanks = [...new Set(rankings.map(r => r.rank))].sort((a, b) => a - b);
+        
+        uniqueRanks.forEach(rank => {
+            let targetAvgScaled = 0;
+            criteria.forEach(c => {
+                let intervalScaled = Math.round(c.interval * multiplier);
+                let scoreScaled = Math.round(c.max * multiplier) - ((rank - 1) * intervalScaled);
+                if (scoreScaled < Math.round(c.min * multiplier)) scoreScaled = Math.round(c.min * multiplier);
+                targetAvgScaled += scoreScaled;
+            });
+
+            if (rank === 1) {
+                let totalIntervalScaled = criteria.reduce((sum, c) => sum + Math.round(c.interval * multiplier), 0);
+                let deduction = Math.max(1, Math.round(totalIntervalScaled * 0.4)); 
+                targetAvgScaled -= deduction;
+            }
+            if (targetAvgScaled < sumMinScaled) targetAvgScaled = sumMinScaled;
+            rankTargetAvg[rank] = targetAvgScaled;
+        });
+
+        for(let i = 1; i < uniqueRanks.length; i++) {
+            let prevRank = uniqueRanks[i-1];
+            let currRank = uniqueRanks[i];
+            if (rankTargetAvg[currRank] >= rankTargetAvg[prevRank]) {
+                rankTargetAvg[currRank] = rankTargetAvg[prevRank] - (settings.useDecimal ? 5 : 1);
+                if (rankTargetAvg[currRank] < sumMinScaled) rankTargetAvg[currRank] = sumMinScaled;
+            }
+        }
+
+        finalResults = [];
+
+        rankings.sort((a, b) => a.rank - b.rank).forEach(target => {
+            let targetAvgScaled = rankTargetAvg[target.rank];
+            let totalPoolScaled = targetAvgScaled * M;
+            
+            let judgeTotalsScaled = Array(M).fill(sumMinScaled);
+            let remainingForJudges = totalPoolScaled - (sumMinScaled * M);
+
+            while (remainingForJudges > 0) {
+                let availJudges = [];
+                for(let j = 0; j < M; j++) {
+                    if (judgeTotalsScaled[j] < sumMaxScaled) availJudges.push(j);
+                }
+                if (availJudges.length === 0) break;
+                let rndJ = availJudges[Math.floor(Math.random() * availJudges.length)];
+                judgeTotalsScaled[rndJ] += 1;
+                remainingForJudges -= 1;
+            }
+
+            let judgesData = [];
+            let candidateSum = 0;
+
+            for(let j = 0; j < M; j++) {
+                let jTotalScaled = judgeTotalsScaled[j];
+                let cScoresScaled = criteria.map(c => Math.round(c.min * multiplier));
+                let remainingForCriteria = jTotalScaled - cScoresScaled.reduce((a,b)=>a+b, 0);
+
+                while(remainingForCriteria > 0) {
+                    let availCriteria = [];
+                    for (let k = 0; k < criteria.length; k++) {
+                        if (cScoresScaled[k] < Math.round(criteria[k].max * multiplier)) availCriteria.push(k);
+                    }
+                    if (availCriteria.length === 0) break; 
+                    let rndC = availCriteria[Math.floor(Math.random() * availCriteria.length)];
+                    cScoresScaled[rndC] += 1; 
+                    remainingForCriteria -= 1;
+                }
+
+                let jScores = {};
+                let jRealTotal = 0;
+                criteria.forEach((c, idx) => {
+                    let finalScore = cScoresScaled[idx] / multiplier;
+                    jScores[c.name] = finalScore;
+                    jRealTotal += finalScore;
+                });
+                
+                jRealTotal = settings.useDecimal ? parseFloat(jRealTotal.toFixed(1)) : Math.round(jRealTotal);
+                judgesData.push({ id: j + 1, scores: jScores, total: jRealTotal });
+                candidateSum += jRealTotal;
+            }
+
+            candidateSum = settings.useDecimal ? parseFloat(candidateSum.toFixed(1)) : Math.round(candidateSum);
+            let candidateAvg = parseFloat((candidateSum / M).toFixed(2));
+
+            finalResults.push({
+                name: target.name,
+                rank: target.rank,
+                judges: judgesData,
+                summary: { totalSum: candidateSum, average: candidateAvg }
+            });
+        });
+
+        renderTables(M);
+
+        document.getElementById('step2').classList.remove('active');
+        document.getElementById('step3').classList.add('active');
+    }
+
+    function renderTables(M) {
+        const container = document.getElementById('step3-tables');
+        let html = '';
+
+        html += `<div class="table-container">
+                    <h3>📊 종합 결과 (총 ${M}명 심사)</h3>
+                    <div style="overflow-x: auto;">
+                        <table>
+                            <thead>
+                                <tr><th>최종 순위</th><th>심사 대상</th><th>합산 총점</th><th>평균 점수</th></tr>
+                            </thead>
+                            <tbody>`;
+        finalResults.forEach(res => {
+            html += `<tr><td>${res.rank}</td><td>${res.name}</td><td><strong>${res.summary.totalSum}</strong></td><td>${res.summary.average}</td></tr>`;
+        });
+        html += `</tbody></table></div></div>`;
+
+        for(let j = 0; j < M; j++) {
+            html += `<div class="table-container">
+                        <h3>🧑‍⚖️ 심사위원 ${j + 1} 점수표</h3>
+                        <div style="overflow-x: auto;">
+                            <table>
+                                <thead>
+                                    <tr><th>심사 대상</th>`;
+            criteria.forEach(c => html += `<th>${c.name}</th>`);
+            html += `<th>총점</th></tr></thead><tbody>`;
+
+            finalResults.forEach(res => {
+                let jData = res.judges[j];
+                html += `<tr><td>${res.name}</td>`;
+                criteria.forEach(c => html += `<td>${jData.scores[c.name]}</td>`);
+                html += `<td><strong>${jData.total}</strong></td></tr>`;
+            });
+            html += `</tbody></table></div></div>`;
+        }
+
+        container.innerHTML = html;
+    }
+
+    function downloadExcel() {
+        let wb = XLSX.utils.book_new();
+        let M = settings.judgeCount;
+
+        let summaryData = [['최종 순위', '심사 대상', '합산 총점', '평균 점수']];
+        finalResults.forEach(res => {
+            summaryData.push([res.rank, res.name, res.summary.totalSum, res.summary.average]);
+        });
+        let wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+        XLSX.utils.book_append_sheet(wb, wsSummary, "종합결과");
+
+        for(let j = 0; j < M; j++) {
+            let jDataArr = [['심사 대상']];
+            criteria.forEach(c => jDataArr[0].push(`${c.name} (최고${c.max}~최하${c.min})`));
+            jDataArr[0].push('총점');
+
+            finalResults.forEach(res => {
+                let row = [res.name];
+                criteria.forEach(c => row.push(res.judges[j].scores[c.name]));
+                row.push(res.judges[j].total);
+                jDataArr.push(row);
+            });
+            let wsJ = XLSX.utils.aoa_to_sheet(jDataArr);
+            XLSX.utils.book_append_sheet(wb, wsJ, `심사위원${j + 1}`);
+        }
+
+        let date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        XLSX.writeFile(wb, `심사결과_합산역산형_${date}.xlsx`);
+    }
+</script>
+</body>
+</html>
